@@ -61,5 +61,5 @@ track format against an independent codec.
 package 0.8.1, `tools/pack_large_cor.sh` puts both into the `.cor`; `scripts/vm.sh` does all of it. The benches are in `cores/apple2gs/sim` (verilator) and `cores/apple2gs/app/tests` (g++).
 
 ## Licence and credits
-GPL-3.0-or-later (`LICENSE`). Upstream files, changes and checksums: `cores/apple2gs/rtl/NOTICE`. The Apple IIgs core is by Pierre Cornier, Steven A. Wilson and Alan Steremberg, with the
+GPL-3.0-or-later (`LICENSE`). Where every part comes from: [PROVENANCE.md](PROVENANCE.md) and [CREDITS.md](CREDITS.md); changes and checksums of the upstream files: `cores/apple2gs/rtl/NOTICE`. The Apple IIgs core is by Pierre Cornier, Steven A. Wilson and Alan Steremberg, with the
 65C816 by srg320 and a character set from Kent Dickey's KEGS. MultiCore and its SDK are by Alex Damhuis (Jondalar). The host files in `cores/apple2gs/mono/host` are copies of his.
