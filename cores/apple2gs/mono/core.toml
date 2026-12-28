@@ -1,0 +1,13 @@
+# The Apple IIgs (MiSTer-devel/Apple-IIgs_MiSTer, GPL-3.0-or-later: 65C816, FPI and Mega II, VGC, Ensoniq 5503, ADB, IWM with four drives, slot 7 hard disk, ZipGS) in
+# cores/apple2gs/rtl/src (as it is) and rtl/iigs (changed files), our glue in rtl/trx. A LARGE core: this file is the only descriptor; cores/apple2gs/mono/build_mono.tcl.
+id           = "apple2gs"
+name         = "Apple IIgs"
+version      = "0.3.8"         # the MultiCore release this is built against
+app          = "blueprint"     # its own app is linked from cores/apple2gs/app/sdk.toml
+delivery     = "cfw"
+order        = 94
+experimental = true
+mono_env     = ["TRX_FEATURES=jtag", "TRX_DEFS=NO_NET NO_C64VIDEO", "TRX_STUB=overlay"]
+                               # no Ethernet, no VIC path, no C64 text; the menu overlay is a stub (3.5 RAMB36), the app draws on the pixel layer
+sources      = ["cores/apple2gs", ":(exclude)cores/apple2gs/sim", ":(exclude)cores/apple2gs/docs"]
+roms         = ["apple2gs.rom", "adb.rom"]     # names only: the Apple IIgs ROM (03, 256 KB, or 01, 128 KB) and, optional, the ADB controller's 4 KB; the user's own files

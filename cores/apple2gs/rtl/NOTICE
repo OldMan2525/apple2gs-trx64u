@@ -1,0 +1,43 @@
+The Apple IIgs core: where its RTL comes from
+
+rtl/src     files of MiSTer-devel/Apple-IIgs_MiSTer (https://github.com/MiSTer-devel/Apple-IIgs_MiSTer), commit 7adecde, byte for byte as there (its rtl/ folder); sha256 below.
+            GPL-3.0-or-later; Copyright (c) Pierre Cornier, Steven A. Wilson, Alan Steremberg and the authors its files and README name (the 65C816 is srg320's from SNES_MiSTer, the
+            SCC comes from the Mac Plus cores, the UARTs are ZipCPU's). Every file keeps its own header.
+rtl/iigs    changed copies of files of the same commit; diff-from-upstream.patch is the whole difference. GPL-3.0-or-later. In short:
+              iigs.sv           ports for the memory behind a cache (slow_ddr, refresh_skip), the drive the IWM looks at, the loadable ADB ROM; the slow RAM is gs_slowram; a 1 MHz setting
+              adb.v             the ADB controller's 4 KB ROM is loaded at run time
+              hdd.v             no Apple Partition Map / ISO 9660 scan, one sector RAM form; status bit 1 tells the firmware that a floppy is to be started
+              iwm_woz.v         the selected drive as an output
+              sound.v           the output filter is gs_lpf
+              clock_divider.v   refresh cycles can be skipped by the time already lost to cache misses
+              mcode.sv          the 65C816's microcode table as a block ROM
+              P65C816.sv, AddrGen.sv, flux_drive.v, iwm_flux.v    synchronous instead of asynchronous resets (Vivado: Synth 8-7137)
+              prtc.v            unchanged but for the place of its image
+rtl/trx     this port's own files, GPL-3.0-or-later, OldMan2525: memory (cache, write queue, DDR2), frame writer, track and sector servers, keyboard, registers, sound filter, clocks, top.
+rtl/rom     hdd.hex, hdd.a65    the slot 7 hard disk's boot and SmartPort firmware, upstream's with one change (an empty disk is passed over, the ROM's slot scan goes on; source beside it, assembler acme); like hdd.v it goes back to AppleWin, GPL-2.0-or-later
+            pram_init.hex       upstream's default contents of the battery RAM
+            chr_kegs.mem        the character set, made by tools/gen_chr.py from the font of KEGS (Kent Dickey, GPL-3.0), as upstream's gen_chr.py does. Not Apple's character ROM.
+
+No Apple ROM, disk image or controller firmware is part of this repository. The Apple IIgs ROM (and, optional, the ADB controller's) is the user's own file.
+Not taken from upstream: the cards (modem, serial, MIDI, Ethernet, TransWarp GS, Phasor / Mockingboard), MiSTer's framework, SDRAM controller and WOZ file controllers. gs_stubs.v answers for the cards.
+
+sha256 of rtl/src:
+87f1a2576aa61b45bc21b4fc84e7d8adfea30e6b9e8e7032ade9101dd1d9ee9e  ./65C816/ALU.sv
+d2037c3abd6d33c3f3af5a6154626a0134ca7bdf373a6b04b89b445c692c6cea  ./65C816/AddSubBCD.sv
+0e926bec36af09b7227ebd1af98bfdfe1bb6d44c1033359324a16acddeab1a7c  ./65C816/BCDAdder.v
+acde7ddac6f19ccd643650f7065698fe5168298c0ded41e4eee2a16ccec85da9  ./65C816/P65C816_pkg.sv
+d5cec16b04abba8119077192f158aa155f59c4f3492a39b61873a60acef6ae0f  ./65C816/README.md
+4d5fd8b8a2004af4cd3118f5afa6a2bf6583a18ede72b0da4d67063a16380c0f  ./65C816/adder4.v
+0846b21fb7ff7c81d539ffddde228149fd99897ed8f1e7841524678d543d6a36  ./65C816/bit_adder.v
+27fcaf445a62110f98a6e8cea3621a03c4ac2936a18241745bfe9cc4c40b64c2  ./dhr_lut.vh
+1afd27a0b92ed07ad32a39eb9e73398526e36df6db435445e6c39b254d36e6a6  ./es5503.v
+2375ba994f1724cee68e770b07466a42d43f5d22b4b1a774e77f6edc2e2371ab  ./mmu.sv
+44e9bade5fa8de4080399eb0bb481568af93de8531170eef83ffc3ffc05b0b6d  ./paddle_timer.v
+9505dfc3a7f4ee0c9bb92511792d3381e6f768258ee1e7df07c6b7ec02d6241c  ./scc8530.v
+28b32ec56682b8bcf28fad2d5429f58d389244484283483a38316ab976200dd1  ./scc_iigs_wrapper.v
+1e292cca90d0755924f4eb604e9fe000c1cb9e7d6a4dc04e62b1251bd8629608  ./soundglu.v
+564b0dfad05205308fd86f77954eecf5ba8ae8ad3c480dd931bed7e600d8cf6b  ./uart/rxuart.v
+c37ff988712a6b0b0ae3a494e6d39556e13526f971889323bf139ed9a212ad66  ./uart/txuart.v
+bf102c68f8d4854b86ef7125209b5b7f402f30e88c5ab527dfdbfb26a8fa9e70  ./vgc.v
+05910b6c17d30d158f2990b0889165d47b0f72cc9020fea16721ac56293ea466  ./video_timing.v
+347a040488f98befa789987c4840eb25df85fb6cde349f4b746b789e616941b8  ./zipgs_regs.sv

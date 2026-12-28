@@ -1,0 +1,48 @@
+# TOML B of the Apple IIgs' app: what it is linked from (the SDK package alone, tools/sdk_core_app.sh). The core is described by its record (desc.toml); its code is the library apple2gs,
+# whose export corehooks desc.toml's [core] hooks names.
+[app]
+name = "apple2gs"
+desc_record = true
+toml_a = "gateware.toml"
+base_toml_a = "host.toml"
+base_blocks = ["cart_regs", "icap_id", "icap_data", "icap_enable", "icap_count", "audio_master"]
+
+[[library]]
+name = "apple2gs"
+sources = ["apple2gs.cc", "gs_floppy.cc", "gs_gcr.cc", "gs_hdfs.cc"]
+headers = ["apple2gs_regs.h", "gs_floppy.h", "gs_gcr.h", "gs_hdfs.h"]
+register = "apple2gs_register"
+exports = [{ name = "corehooks", major = 1 }]
+heap_keep = 0
+heap_peak = 0
+needs = ["newfile", "pad", "mouse"]
+
+# the placement of a new file (Create blank ...)
+[[library]]
+name = "newfile"
+sources = ["newfile.cc"]
+headers = ["newfile.h"]
+
+# the USB pads (desc.toml [pad])
+[[library]]
+name = "pad"
+sources = ["pad.cc", "hidpad.cc", "pad_ops.cc", "padwiz.cc", "xinput.cc", "usb_xinput.cc", "pad_exports.cc", "pad_board.cc"]
+headers = ["pad.h", "hidpad.h", "xinput.h", "usb_xinput.h", "pad_api.h"]
+exports = [{ name = "pad", major = 1, table = "pad_table" }]
+init = "pad_lib_init"
+core = "pad_lib_core"
+
+# the USB mouse (desc.toml [mouse])
+[[library]]
+name = "mouse"
+sources = ["mousesink.cc", "mouse_exports.cc", "mouse_board.cc"]
+headers = ["mousesink.h", "mouse_api.h"]
+exports = [{ name = "mouse", major = 1, table = "mouse_table" }]
+init = "mouse_lib_init"
+
+# an open file's cluster map: a hard disk image is read all over the place
+[[library]]
+name = "fastseek"
+sources = ["fastseek.cc", "fastseek_exports.cc"]
+headers = ["fastseek.h", "fastseek_api.h"]
+bind = "fastseek_bind"

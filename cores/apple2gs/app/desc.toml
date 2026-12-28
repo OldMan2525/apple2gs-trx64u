@@ -1,0 +1,705 @@
+# The Apple IIgs' description: identity, picture, ROMs, settings, menus, file types, keys. Made by tools/gen_desc.py. The code behind the operations apple2gs.* and the core's hooks is the
+# library app/lib (sdk.toml). Registers are named "block.property" (gateware.toml). Order of the settings: new ones go to the end, stored values keep their meaning.
+toml_a = "gateware.toml"
+machine_info = "ROM version,Memory,Speed"
+
+[core]
+id = "A2GS"
+name = "Apple IIgs"
+title = "Apple IIgs"
+short_title = "IIgs"
+folder = "apple2gs"
+store = "Apple IIgs Settings"
+min_contract = 1
+reset_ms = 20
+service_op = "apple2gs.service"
+service_period_ms = 5
+core_id = "apple2gs"
+caps = ["floppy", "mouse", "pad"]
+hooks = "apple2gs"
+
+# 704 x 240 RGB565: the 640 x 200 picture with its border. A dot of the 640 mode is 3 : 8 on the real monitor; 2 : 5 makes "Integer" two by four output pixels a dot at 1080p (the look of the
+# emulators) and "Fit" a little wider than the real tube. Four buffers 1 MiB apart.
+[video]
+w = 704
+h = 240
+scale = 3
+x0 = 608
+y0 = 180
+fb_base = 0x01900000
+fb_stride = 0x00100000
+nbuf = 4
+reg_latest = "video.fb_latest"
+reg_seq = "video.frame_seq"
+reg_fb_base = "video.fb_base"
+reg_fb_stride = "video.fb_stride"
+aspect_x = 2
+aspect_y = 5
+
+# CTRL b3 reads back that the machine is really held
+[freeze]
+reg_status = "machine.ctrl"
+mask = 0x08
+timeout_ms = 200
+
+# C= + RUN/STOP + RESTORE opens the menu (CTRL alone and C= alone are keys of the Apple)
+[hotkeys]
+mod = [61, 63]
+actions = [64, 40, 43, 17, 34, 41, 255]
+pc_keys = true
+
+# ---- ROMs: one of the two machines is enough; with both the setting "ROM version" chooses
+[[rom]]
+role = "ROM 03"
+names = ["apple2gs.rom", "rom03.rom", "rom03.bin", "rom3.rom", "rom.03", "apple2gs3.rom", "iigs_rom03.rom", "appleiigs3.rom", "341-0748+0728.bin"]
+sizes = [262144]
+set = 1
+put_op = "apple2gs.put_rom03"
+
+[[rom]]
+role = "ROM 01"
+names = ["apple2gs1.rom", "rom01.rom", "rom01.bin", "rom1.rom", "rom.01", "iigs_rom01.rom", "appleiigs1.rom", "342-0077-b", "342-0077-b.bin", "apple2gs.rom"]
+sizes = [131072]
+set = 2
+put_op = "apple2gs.put_rom01"
+
+# the ROM 03 as its two chips (the second as it reads out of the board: the application puts its halves in order)
+[[rom]]
+role = "ROM 03, chip 1 of 2"
+names = ["341-0728", "341-0728.bin"]
+sizes = [131072]
+into = 1
+at = 0
+
+[[rom]]
+role = "ROM 03, chip 2 of 2"
+names = ["341-0748", "341-0748.bin"]
+sizes = [131072]
+into = 1
+at = 131072
+
+# optional: the keyboard controller's own ROM, which a few programs read
+[[rom]]
+role = "ADB ROM"
+names = ["adb.rom", "adb.bin", "341s0632-2.bin", "341s0345.bin"]
+sizes = [4096]
+put_op = "apple2gs.put_adb"
+
+# ---- settings
+
+# with only one ROM file there, that one
+[[core_setting]]
+key = "ROM version"
+values = ["ROM 03", "ROM 01"]
+when = "reset"
+apply = "apple2gs.set_rom"
+
+# 1.0 for old Apple II games; 3.6 up: the ZipGS accelerator's speeds
+[[core_setting]]
+key = "Speed"
+values = ["1.0 MHz (Apple IIe)", "2.8 MHz (normal)", "3.6 MHz", "4.8 MHz", "7.2 MHz", "14.3 MHz"]
+default = 1
+reg_bind = { reg = "machine.cfg0", shift = 0, mask = 7, bytes = [5, 0, 1, 2, 3, 4] }
+
+# fast RAM, beside the 128 KB of the video side
+[[core_setting]]
+key = "Memory"
+values = ["8 MB", "4 MB", "1.25 MB", "1 MB", "256 KB"]
+when = "reset"
+reg_bind = { reg = "machine.cfg1", shift = 0, mask = 7 }
+
+# a ZipGS control panel finds its card at C059-C05F
+[[core_setting]]
+key = "Accelerator registers"
+values = ["Hidden", "Visible"]
+default = 1
+when = "reset"
+reg_bind = { reg = "machine.cfg0", shift = 4, mask = 1 }
+
+# what makes the accelerator fall back to normal speed for a moment
+[[core_setting]]
+key = "Slow down for"
+values = ["Nothing", "Sound and paddles", "Everything timed"]
+default = 2
+reg_bind = { reg = "machine.cfg2", shift = 0, mask = 31, bytes = [0, 3, 23] }
+
+# the monitor the Apple II pictures are made for
+[[core_setting]]
+key = "Display type"
+values = ["RGB", "Composite", "White", "Green", "Amber"]
+reg_bind = { reg = "machine.cfg1", shift = 3, mask = 7 }
+
+# 560 dots on the width of the 640 mode, or every dot one pixel
+[[core_setting]]
+key = "Apple II picture"
+values = ["Full width", "Exact dots"]
+reg_bind = { reg = "machine.cfg1", shift = 6, mask = 1 }
+
+# the DOC's channels: right and left, or together as the built-in speaker has them
+[[core_setting]]
+key = "Sound card"
+values = ["Auto", "Stereo", "Mono"]
+reg_bind = { reg = "machine.cfg0", shift = 6, mask = 3 }
+
+# normal: port 2 is the first joystick
+[[core_setting]]
+key = "Joystick ports"
+group = "input"
+values = ["Normal", "Swapped"]
+reg_bind = { reg = "machine.cfg1", shift = 7, mask = 1 }
+
+# two players: joystick 1 left / right is paddle 0, joystick 2 is paddle 1
+[[core_setting]]
+key = "Paddle games"
+group = "input"
+values = ["One player", "Two players"]
+reg_bind = { reg = "machine.cfg2", shift = 5, mask = 1 }
+
+[[core_setting]]
+key = "Pad map"
+group = "input"
+values = ["Default", "Custom"]
+apply = "pad.set_map"
+
+[[core_setting]]
+key = "Mouse Sensitivity"
+label = "Mouse sensitivity"
+group = "input"
+values = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+default = 7
+base = 1
+apply = "mouse.sens"
+
+[[core_setting]]
+key = "Mouse Acceleration"
+label = "Mouse acceleration"
+group = "input"
+values = ["Off", "Adaptive"]
+apply = "mouse.accel"
+
+# the HDMI and A/V output; the machine itself always makes 59.9 pictures a second
+[[core_setting]]
+key = "Video system"
+values = ["NTSC 60 Hz", "PAL 50 Hz"]
+apply = "apple2gs.set_vsys"
+
+[[core_setting]]
+key = "LED Load Indicator"
+values = ["On", "Off"]
+apply = "led.load"
+
+# ---- tasks
+[[task]]
+label = "Reset"
+op = "machine.cold_reset"
+closes_menu = true
+
+[[task]]
+label = "CTRL + Reset (keeps the memory)"
+op = "apple2gs.warm_reset"
+closes_menu = true
+
+[[task]]
+label = "Reload ROMs, reset"
+op = "machine.reload_roms"
+closes_menu = true
+
+[[task]]
+label = "Create blank 140 KB disk"
+op = "apple2gs.create"
+bind = [ { arg = "path", text = true }, { arg = "kind", int = 0 } ]
+ask = "Name of the new .dsk"
+ask_state = "apple2gs.suggest.525"
+pick_dir = true
+
+[[task]]
+label = "Create blank 800 KB disk"
+op = "apple2gs.create"
+bind = [ { arg = "path", text = true }, { arg = "kind", int = 1 } ]
+ask = "Name of the new .po"
+ask_state = "apple2gs.suggest.35"
+pick_dir = true
+
+[[task]]
+label = "Create blank 16 MB hard disk"
+op = "apple2gs.create"
+bind = [ { arg = "path", text = true }, { arg = "kind", int = 2 } ]
+ask = "Name of the new .hdv"
+ask_state = "apple2gs.suggest.hd"
+pick_dir = true
+
+[[task]]
+label = "Machine state"
+op = "apple2gs.info"
+
+[[task]]
+group = "input"
+label = "Map buttons, pad 1"
+op = "menu.pad_map_1"
+
+[[task]]
+group = "input"
+label = "Map buttons, pad 2"
+op = "menu.pad_map_2"
+
+# ---- drives: the hard disks are slot 7 (SmartPort), the 3.5" drives slot 5, the 5.25" drives slot 6
+[[media]]
+name = "Hard disk 1"
+state = "apple2gs.hd0.image"
+eject_op = "sectors.eject"
+eject_bind = [ { arg = "unit", int = 0 } ]
+exts = ".hdv,.2mg,.po"
+mount = "Mount as hard disk 1"
+
+[[media]]
+name = "Hard disk 2"
+state = "apple2gs.hd1.image"
+eject_op = "sectors.eject"
+eject_bind = [ { arg = "unit", int = 1 } ]
+exts = ".hdv,.2mg,.po"
+mount = "Mount as hard disk 2"
+
+[[media]]
+name = "Hard disk 3"
+state = "apple2gs.hd2.image"
+eject_op = "sectors.eject"
+eject_bind = [ { arg = "unit", int = 2 } ]
+exts = ".hdv,.2mg,.po"
+mount = "Mount as hard disk 3"
+
+[[media]]
+name = "3.5\" drive 1"
+state = "apple2gs.s5d1.image"
+eject_op = "apple2gs.eject"
+eject_bind = [ { arg = "drive", int = 2 } ]
+exts = ".po,.2mg,.dsk,.woz,.img,.dc"
+mount = "Mount in 3.5\" drive 1"
+
+[[media]]
+name = "3.5\" drive 2"
+state = "apple2gs.s5d2.image"
+eject_op = "apple2gs.eject"
+eject_bind = [ { arg = "drive", int = 3 } ]
+exts = ".po,.2mg,.dsk,.woz,.img,.dc"
+mount = "Mount in 3.5\" drive 2"
+
+[[media]]
+name = "5.25\" drive 1"
+state = "apple2gs.s6d1.image"
+eject_op = "apple2gs.eject"
+eject_bind = [ { arg = "drive", int = 0 } ]
+exts = ".dsk,.do,.po,.woz,.nib,.2mg"
+mount = "Mount in 5.25\" drive 1"
+
+[[media]]
+name = "5.25\" drive 2"
+state = "apple2gs.s6d2.image"
+eject_op = "apple2gs.eject"
+eject_bind = [ { arg = "drive", int = 1 } ]
+exts = ".dsk,.do,.po,.woz,.nib,.2mg"
+mount = "Mount in 5.25\" drive 2"
+
+# ---- files: a disk goes only into a drive that fits it (the application looks into the file); .po and .2mg can be any of the three
+[[filetype]]
+ext = ".hdv"
+  [[filetype.action]]
+  label = "Start from hard disk 1"
+  op = "apple2gs.hd_boot"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount as hard disk 1"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 2"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 1 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 3"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 2 } ]
+
+[[filetype]]
+ext = ".po"
+  [[filetype.action]]
+  label = "Start from 3.5\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 3 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Start from hard disk 1"
+  op = "apple2gs.hd_boot"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount as hard disk 1"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 2"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 1 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 3"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 2 } ]
+  [[filetype.action]]
+  label = "Start from 5.25\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "ro", int = 0 } ]
+  job = true
+
+[[filetype]]
+ext = ".2mg"
+  [[filetype.action]]
+  label = "Start from 3.5\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 3 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Start from hard disk 1"
+  op = "apple2gs.hd_boot"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount as hard disk 1"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 2"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 1 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 3"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 2 } ]
+  [[filetype.action]]
+  label = "Start from 5.25\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "ro", int = 0 } ]
+  job = true
+
+[[filetype]]
+ext = ".woz"
+  [[filetype.action]]
+  label = "Start from 3.5\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 3 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Read only in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 1 } ]
+  job = true
+  [[filetype.action]]
+  label = "Start from 5.25\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Read only in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 1 } ]
+  job = true
+
+[[filetype]]
+ext = ".dsk"
+  [[filetype.action]]
+  label = "Start from 5.25\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Read only in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 1 } ]
+  job = true
+  [[filetype.action]]
+  label = "Start from 3.5\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 3 }, { arg = "ro", int = 0 } ]
+  job = true
+
+[[filetype]]
+ext = ".do"
+  [[filetype.action]]
+  label = "Start from 5.25\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Read only in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 1 } ]
+  job = true
+
+[[filetype]]
+ext = ".nib"
+  [[filetype.action]]
+  label = "Start from 5.25\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 0 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 5.25\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 1 }, { arg = "ro", int = 0 } ]
+  job = true
+
+[[filetype]]
+ext = ".img"
+  [[filetype.action]]
+  label = "Start from 3.5\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 3 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Start from hard disk 1"
+  op = "apple2gs.hd_boot"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  closes_menu = true
+  [[filetype.action]]
+  label = "Mount as hard disk 1"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 0 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 2"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 1 } ]
+  [[filetype.action]]
+  label = "Mount as hard disk 3"
+  op = "apple2gs.hd_mount"
+  bind = [ { arg = "path", file = true }, { arg = "unit", int = 2 } ]
+
+[[filetype]]
+ext = ".dc"
+  [[filetype.action]]
+  label = "Start from 3.5\" drive 1"
+  op = "apple2gs.mount_reset"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 } ]
+  closes_menu = true
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 1"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 2 }, { arg = "ro", int = 0 } ]
+  job = true
+  [[filetype.action]]
+  label = "Mount in 3.5\" drive 2"
+  op = "apple2gs.mount"
+  bind = [ { arg = "path", file = true }, { arg = "drive", int = 3 }, { arg = "ro", int = 0 } ]
+  job = true
+
+# ---- the slots "Persist medium mounts" and the media sets keep, by the names of app/lib/apple2gs.cc slot_names
+[mount]
+names = ["S6D1", "S6D2", "S5D1", "S5D2"]
+
+# the hard disks, served sector by sector through the mailbox (rtl/trx/gs_hdd.v); the staging sector is at 0x880000 in the DDR2 window
+[sector_media]
+prefix = "HD"
+nunits = 3
+mount_reg = 0x180
+mount_step = 8
+feat_reg = 0x00C
+feat_sectors = 0x01
+mbox_status = 0x1A0
+mbox_lba = 0x1A4
+mbox_done = 0x1A8
+stage_off = 0x880000
+idle_sync_ms = 1000
+done_tag_mask = 0xF0
+
+# the USB mouse as the Apple's own
+[mouse]
+kind = "counters"
+reg_dx = "mouse.dx"
+reg_dy = "mouse.dy"
+reg_btn = "mouse.btn"
+clamp = 4000
+step = 100
+interval_ms = 8
+
+# the USB pads: the joystick, its four buttons and three keys
+[pad]
+output = "registers"
+regs = ["pad.pad1", "pad.pad2"]
+buttons = ["Up", "Down", "Left", "Right", "Button 0", "Button 1", "Button 2", "Button 3", "Return", "Space", "Esc"]
+default = ["up", "down", "left", "right", "face_bottom", "face_right", "face_left", "face_top", "start", "l", "select"]
+
+# the USB keyboard as raw keys: the gateware takes HID usages (rtl/trx/gs_kbd.v). Alt = Open Apple (Command), Windows / Cmd = Option, CTRL + F11 = Reset
+[rawkeys]
+reg = "keys.rawkey"
+hid = [255, 255, 255, 255, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100]
+mod = [104, 105, 106, 107, 108, 109, 110, 111]
+caps_usage = 255
+caps_code = 255
+
+[[report_reg]]
+name = "CTRL (b3 held, b4 run, b6 ROM 01)"
+reg = "machine.ctrl"
+bytes = 1
+[[report_reg]]
+name = "CFG0"
+reg = "machine.cfg0"
+bytes = 1
+[[report_reg]]
+name = "CFG1"
+reg = "machine.cfg1"
+bytes = 1
+[[report_reg]]
+name = "CFG2"
+reg = "machine.cfg2"
+bytes = 1
+[[report_reg]]
+name = "VID"
+reg = "machine.vid"
+bytes = 1
+[[report_reg]]
+name = "FB_LATEST"
+reg = "video.fb_latest"
+bytes = 1
+[[report_reg]]
+name = "FRAME_SEQ"
+reg = "video.frame_seq"
+bytes = 1
+[[report_reg]]
+name = "FB_OVERRUNS"
+reg = "video.fb_overruns"
+bytes = 2
+[[report_reg]]
+name = "cache misses"
+reg = "status.misses"
+bytes = 4
+[[report_reg]]
+name = "drives mounted"
+reg = "floppy.mount"
+bytes = 1
+[[report_reg]]
+name = "floppy status"
+reg = "floppy.stat"
+bytes = 1
+[[report_reg]]
+name = "mailbox"
+reg = "mbox.status"
+bytes = 1
+[[report_reg]]
+name = "mailbox LBA"
+reg = "mbox.lba"
+bytes = 4

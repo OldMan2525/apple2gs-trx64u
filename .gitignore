@@ -1,0 +1,12 @@
+*.vcd
+obj_dir/
+sim_out/
+__pycache__/
+*.rom
+*.chr
+*.woz
+*.po
+*.2mg
+*.hdv
+*.dsk
+vm_out/

@@ -1,0 +1,954 @@
+--- a/rtl/iigs.sv
++++ b/rtl/iigs.sv
+@@ -75,6 +75,16 @@
+   output       we,
+   output       fastram_ce,
+   output       rom_ce,
++  // TRX64U (cores/apple2gs): the part of E0/E1 no video mode reads (E0:6000-FFFF, E1:A000-FFFF) lives in the DDR2 with the
++  // fast RAM. slow_ddr marks an access to it: address on top_addr, write data on top_dout, writes qualified by slow_ddr_we.
++  output       slow_ddr,
++  output       slow_ddr_we,
++  input        refresh_skip,        // 1 = the memory path has already cost the CPU a refresh's worth of time (clock_divider)
++  output [1:0] iwm_sel,             // {35SEL, drive 2}: the drive whose track data matters now
++  // optional image of the ADB microcontroller's ROM (only the self test and ADB "read memory" of ROM addresses see it)
++  input        adbrom_we,
++  input [11:0] adbrom_addr,
++  input  [7:0] adbrom_data,
+   input        rom_select,  // 0=ROM3, 1=ROM1
+ 
+  // ps2 alternative interface.
+@@ -97,6 +107,8 @@
+    // with the ZipGS $C058-$C05F software interface (see rtl/zipgs_regs.sv):
+    // 0 = native 2.86 MHz (accelerator off), 1 = 3.58, 2 = 4.77, 3 = 7.16,
+    // 4 = 14.32 MHz.
++   input              boot_skip,       // TRX64U: start from a floppy although a hard disk is there
++   input              slow_1m,         // TRX64U: 1 MHz whatever $C036 says, but for the 3.5" drives
+    input [2:0]        host_speed,
+ 
+    // 1 = the memory path can sustain accelerated fast cycles (simulator BRAM,
+@@ -1862,27 +1874,22 @@
+                                      : video_addr[16:0];
+ 
+ /* verilator lint_off PINMISSING */
+-`ifdef VERILATOR
+-dpram #(.widthad_a(17),.prefix("slow"),.p(" e")) slowram
+-`else
+-bram #(.widthad_a(17)) slowram
+-`endif
++// TRX64U: 64 KB of block RAM instead of 128 KB: E0:0000-5FFF and E1:0000-9FFF, everything the video reads (gs_slowram.v)
++wire slow_a_bram;
++assign slow_ddr    = slowram_ce & ~fastram_ce & ~slow_a_bram;
++assign slow_ddr_we = slow_ddr & slowram_we;
++gs_slowram slowram
+ (
+         .clock_a(CLK_14M),
+         .address_a(slow_a_addr),
+         .data_a(dout),
+         .q_a(slowram_dout),
+         .wren_a(slowram_we),
+-`ifdef VERILATOR
+-        .ce_a(slowram_ce),
+-`else
+         .enable_a(slowram_ce),
+-`endif
++        .in_bram_a(slow_a_bram),
+         .clock_b(clk_vid),
+         .address_b(slow_b_addr),
+-        .data_b(8'b0),
+         .q_b(video_data),
+-        .wren_b(1'b0),
+         .enable_b(ce_pix)
+ );
+ /* verilator lint_on PINMISSING */
+@@ -2040,7 +2047,7 @@
+   (ssc_enable & (io_select[2] | ssc_c8_sel)) ? ssc_card_dout :
+   phasor_dout_oe ? phasor_dout :
+   EXTERNAL_IO ? mega2_float :
+-  (fastram_ce | rom_ce) ?  top_din :
++  (fastram_ce | rom_ce | slow_ddr) ?  top_din :
+   slowram_ce ? slowram_dout :
+   slot_ce ? mega2_float :
+   c800_float ? mega2_float :
+@@ -2418,7 +2425,8 @@
+           .akd(adb_akd),                   // Any key down
+           .K(adb_K),                       // Apple IIe character with strobe
+           .reset_key_pressed(adb_reset_key_pressed), // Reset key (F11) is pressed
+-          .sys_reset_req(adb_sys_reset_req)          // ADB cmd $10 system reset
++          .sys_reset_req(adb_sys_reset_req),         // ADB cmd $10 system reset
++          .adbrom_we(adbrom_we), .adbrom_addr(adbrom_addr), .adbrom_data(adbrom_data)
+           );
+ 
+   wire prtc_dirty_stb, twgs_dirty_stb;
+@@ -2456,6 +2464,7 @@
+ 
+   // Hardware-accurate IWM with WOZ/flux-based disk interface
+   iwm_woz iwmc (
++      .SEL_OUT(iwm_sel),
+       // Global clocks/resets
+       .CLK_14M(CLK_14M),
+       .CLK_7M_EN(clk_7M_en),
+@@ -2603,6 +2612,7 @@
+         .DMA_WE(hdd_dma_we),
+         .sector(HDD_SECTOR),
+         .sd_rd(HDD_READ),
++        .boot_skip(boot_skip),
+         .sd_wr(HDD_WRITE),
+         .img_mounted(HDD_MOUNTED),
+         .img_readonly(img_readonly),
+@@ -3399,6 +3409,9 @@
+ // CDA readout on real hardware before defaulting on. The TWGS needs no term
+ // here: its accel_en already includes CYAREG.7 ("the TWGS will not override"
+ // System Speed Normal -- manual ch.3).
++// TRX64U: the 1 MHz setting; a 3.5" drive needs the CPU at 2.8 MHz
++reg slow_1m_q = 1'b0;
++always @(posedge CLK_14M) slow_1m_q <= slow_1m & ~DISK35[6] & ~floppy35_motor_on & ~floppy35_2_motor_on;
+ wire cps_gate = twgs_present ? 1'b1 : (CYAREG[7] || !zip_cps_follow_en);
+ wire [3:0] fast_thresh = (accel_capable && eff_accel_en && eff_speed_code != 3'd0
+                           && iwm_holdoff == 15'd0
+@@ -3426,8 +3439,9 @@
+ 
+ // Clock divider instance
+ clock_divider clk_div_inst (
++    .refresh_skip(refresh_skip),
+     .clk_14M(CLK_14M),
+-    .cyareg(CYAREG),
++    .cyareg({CYAREG[7] & ~slow_1m_q, CYAREG[6:0]}),
+     .bank(bank),      // physical bank: aux-resolved, so E0/E1 (Mega II) cycles classify slow
+     .addr(addr_bef),  // logical address: soft-switch decode must not see the LC $Dxxx->$Cxxx A12 fold
+     .fast_thresh(fast_thresh),
+--- a/rtl/adb.v
++++ b/rtl/adb.v
+@@ -38,6 +38,9 @@
+   input strobe,
+   input [10:0] ps2_key,
+   input [24:0] ps2_mouse,
++  input        adbrom_we,
++  input [11:0] adbrom_addr,
++  input  [7:0] adbrom_data,
+   input [8:0] vbl_count,   // VBL counter from video system for key repeat timing
+   output reg CLR80COL,
+   output reg STORE80,
+@@ -64,22 +67,12 @@
+ // ADB microcontroller ROM (4KB, loaded from file)
+ // Always use ROM3 ADB microcontroller ROM (superset of ROM1)
+ wire [11:0] adb_rom_addr;
+-wire [7:0] adb_rom_data= rom_select ? adb_rom_data_1 : adb_rom_data_3;
+-wire [7:0] adb_rom_data_3;
+-wire [7:0] adb_rom_data_1;
+-reg [11:0] adb_rom_addr_reg;
+-
+-rom #(12, 8, "rtl/roms/adb_rom3.hex") adb_rom_inst (
+-  .clock(CLK_14M),
+-  .ce(1'b1),
+-  .address(adb_rom_addr),
+-  .q(adb_rom_data_3)
+-);
+-rom #(12, 8, "rtl/roms/adb_rom1.hex") adb_rom1_inst (
+-  .clock(CLK_14M),
+-  .ce(1'b1),
+-  .address(adb_rom_addr),
+-  .q(adb_rom_data_1)
++wire [7:0] adb_rom_data;
++// TRX64U: no image of the microcontroller's ROM in the core. 4 KB the application can fill from a file of the user's; without
++// one it reads 0 (only the self test's ADB ROM checksum notices).
++gs_ram2 #(.AW(12), .DW(8)) adb_rom_inst (
++  .wclk(CLK_14M), .we(adbrom_we), .wa(adbrom_addr), .wd(adbrom_data),
++  .rclk(CLK_14M), .re(1'b1), .ra(adb_rom_addr), .rq(adb_rom_data)
+ );
+ 
+ // ROM address is derived from cmd_data when reading ROM area
+--- a/rtl/hdd.v
++++ b/rtl/hdd.v
+@@ -24,7 +24,7 @@
+ //============================================================================
+ // Registers ($C0F0-$C0FF):
+ // C0F0 (r)   ProDOS EXECUTE AND RETURN ERROR CODE ($00=OK, $27=IO, $28=NODEV, $2B=WP)
+-// C0F1 (r)   STATUS (b7=busy, b0=error; writes ignored)
++// C0F1 (r)   STATUS (b7=busy, b1=TRX64U boot_skip, b0=error; writes ignored)
+ // C0F2 (r/w) COMMAND (writing also clears block[31:16] for 16-bit callers)
+ // C0F3 (r/w) UNIT NUMBER (ProDOS: b7=unit 0/1, or b2=1 -> b[1:0]=unit 0..3; SmartPort: caller PBR)
+ // C0F4 (r/w) BUFFER / JSR RETURN ADDR LOW
+@@ -48,6 +48,7 @@
+     input             RESET,
+     input      [15:0] A,
+     input             RD,             // 1 = CPU read, 0 = CPU write
++    input             boot_skip,      // TRX64U: this start is for a floppy: the boot code goes on to the next slot (status bit 1)
+     input      [7:0]  D_IN,           // From CPU / RAM read bus during DMA
+     output reg [7:0]  D_OUT,          // To CPU / RAM write bus during DMA
+     output reg        DMA,
+@@ -108,41 +109,15 @@
+     reg [3:0]  hdd_ever_mounted = 4'b0000;
+     reg [3:0]  hdd_switched     = 4'b0000;
+     reg [3:0]  hdd_protect      = 4'b0000;
+-    reg [3:0]  hdd_is_child     = 4'b0000;
+-    reg [1:0]  hdd_phys_sd[0:3];
+-    reg [31:0] hdd_lba_base[0:3];
+     reg [31:0] hdd_blocks[0:3];
+-    reg [3:0]  apm_scan_pend    = 4'b0000;
+ 
+     initial begin
+-        hdd_phys_sd[0]    = 2'd0;  hdd_phys_sd[1]    = 2'd1;
+-        hdd_phys_sd[2]    = 2'd2;  hdd_phys_sd[3]    = 2'd3;
+-        hdd_lba_base[0]   = 32'd0; hdd_lba_base[1]   = 32'd0;
+-        hdd_lba_base[2]   = 32'd0; hdd_lba_base[3]   = 32'd0;
+         hdd_blocks[0]     = 32'd0; hdd_blocks[1]     = 32'd0;
+         hdd_blocks[2]     = 32'd0; hdd_blocks[3]     = 32'd0;
+     end
+ 
+     // Mount-time APM / ISO-9660 scanner state
+-    reg        apm_active     = 1'b0;
+-    reg [1:0]  apm_unit       = 2'd0;
+-    reg [31:0] apm_lba        = 32'd0;
+-    reg [1:0]  apm_phase      = 2'd0;
+-    reg [1:0]  apm_scale_sh   = 2'd0;
+-    reg        apm_tried_512  = 1'b0;
+-    reg        apm_saw_ack    = 1'b0;
+-    reg [6:0]  apm_idx        = 7'd1;
+-    reg [6:0]  apm_max_idx    = 7'd1;
+-    reg [2:0]  apm_ncand      = 3'd0;
+-    reg [2:0]  apm_nprodos    = 3'd0;
+-    reg [31:0] apm_cand_start[0:3];
+-    reg [31:0] apm_cand_cnt[0:3];
+-    reg        apm_commit_stb = 1'b0;
+-    reg        apm_iso_ro_stb = 1'b0;
+-    reg        apm_done_stb   = 1'b0;
+-
+-    wire [1:0] active_lba_unit = (dma_state == ST_IDLE) ? prodos_unit : dma_unit;
+-    assign sector = apm_active ? apm_lba : (hdd_lba_base[active_lba_unit] + req_sector);
++    assign sector = req_sector;                      // TRX64U: no Apple Partition Map scan, every unit is a whole image
+ 
+     wire sp_clr_switched = (!RESET) && (
+         (dma_state == ST_SP_RESP && phi0 && ((sp_idx + 5'd1) == sp_resp_len) && (sp_unit != 8'h00) && (sp_code == 8'h00)) ||
+@@ -150,8 +125,7 @@
+          (sp_cmd_base == 6'd1 || sp_cmd_base == 6'd2 || sp_cmd_base == 6'd3 || sp_cmd_base == 6'd5))
+     );
+ 
+-    integer mi, ci;
+-    reg [2:0]  apm_alloc_idx;
++    integer mi;
+     reg [3:0]  img_mounted_d = 4'b0000;
+     wire [3:0] img_mount_stb = img_mounted & ~img_mounted_d;
+     always @(posedge CLK_14M) begin
+@@ -159,54 +133,11 @@
+         if (sp_clr_switched)
+             hdd_switched[sp_u] <= 1'b0;
+ 
+-        if (apm_done_stb)
+-            apm_scan_pend[apm_unit] <= 1'b0;
+-
+-        if (apm_iso_ro_stb)
+-            hdd_protect[apm_unit] <= 1'b1;
+-
+-        if (apm_commit_stb && (apm_ncand != 3'd0) && hdd_mounted[apm_unit]) begin
+-            hdd_protect[apm_unit]  <= 1'b1;
+-            hdd_lba_base[apm_unit] <= apm_cand_start[0];
+-            hdd_blocks[apm_unit]   <= apm_cand_cnt[0];
+-            apm_alloc_idx = 3'd1;
+-            for (ci = 0; ci < 4; ci = ci + 1) begin
+-                if ((ci[1:0] != apm_unit) && !hdd_mounted[ci] && (apm_alloc_idx < apm_ncand)) begin
+-                    hdd_mounted[ci]      <= 1'b1;
+-                    hdd_protect[ci]      <= 1'b1;
+-                    hdd_is_child[ci]     <= 1'b1;
+-                    hdd_phys_sd[ci]      <= apm_unit;
+-                    hdd_lba_base[ci]     <= apm_cand_start[apm_alloc_idx[1:0]];
+-                    hdd_blocks[ci]       <= apm_cand_cnt[apm_alloc_idx[1:0]];
+-                    if (hdd_ever_mounted[ci])
+-                        hdd_switched[ci] <= 1'b1;
+-                    hdd_ever_mounted[ci] <= 1'b1;
+-                    apm_alloc_idx = apm_alloc_idx + 3'd1;
+-                end
+-            end
+-        end
+-
+         for (mi = 0; mi < 4; mi = mi + 1) begin
+             if (img_mount_stb[mi]) begin
+-                for (ci = 0; ci < 4; ci = ci + 1) begin
+-                    if ((ci != mi) && hdd_is_child[ci] && (hdd_phys_sd[ci] == mi[1:0])) begin
+-                        hdd_mounted[ci]  <= 1'b0;
+-                        hdd_protect[ci]  <= 1'b0;
+-                        hdd_is_child[ci] <= 1'b0;
+-                        hdd_phys_sd[ci]  <= ci[1:0];
+-                        hdd_lba_base[ci] <= 32'd0;
+-                        hdd_blocks[ci]   <= 32'd0;
+-                        if (hdd_ever_mounted[ci])
+-                            hdd_switched[ci] <= 1'b1;
+-                    end
+-                end
+                 hdd_mounted[mi]      <= (img_size[63:9] != 55'd0);
+                 hdd_protect[mi]      <= img_readonly;
+-                hdd_is_child[mi]     <= 1'b0;
+-                hdd_phys_sd[mi]      <= mi[1:0];
+-                hdd_lba_base[mi]     <= 32'd0;
+                 hdd_blocks[mi]       <= (|img_size[63:41]) ? 32'hFFFF_FFFF : img_size[40:9];
+-                apm_scan_pend[mi]    <= (img_size[63:10] != 54'd0);
+                 if (hdd_ever_mounted[mi])
+                     hdd_switched[mi] <= 1'b1;
+                 hdd_ever_mounted[mi] <= 1'b1;
+@@ -309,7 +240,7 @@
+                               (sp_ext ? 5'd9 : 5'd6);
+ 
+     // Shared 4:1x32b unit block-count mux across APM scan, SmartPort, and ProDOS
+-    wire [1:0]  active_query_u  = apm_active ? apm_unit : (sp_mode_active ? sp_u : prodos_unit);
++    wire [1:0]  active_query_u  = sp_mode_active ? sp_u : prodos_unit;
+     assign      active_u_blocks = hdd_blocks[active_query_u];
+     assign      active_blk_ok   = (req_sector < active_u_blocks);
+ 
+@@ -401,7 +332,7 @@
+         end else if (DEVICE_SELECT && RD) begin
+             case (A[3:0])
+                 4'h0: D_OUT = prodos_exec_err;
+-                4'h1: D_OUT = reg_status;
++                4'h1: D_OUT = reg_status | {6'd0, boot_skip, 1'b0};
+                 4'h2: D_OUT = reg_command;
+                 4'h3: D_OUT = reg_unit;
+                 4'h4: D_OUT = reg_mem_l;
+@@ -425,110 +356,10 @@
+     end
+ 
+     wire a2_ram_we = (dma_state == ST_WR_A2);
+-    wire [1:0] dma_phys_sd = hdd_phys_sd[dma_unit];
+-
+-    // In-flight APM / ISO-9660 sector byte snooper (zero extra BRAM)
+-    reg [7:0]  snoop_b0, snoop_b1, snoop_b2, snoop_b3;
+-    reg [31:0] snoop_map_cnt;
+-    reg [31:0] snoop_pstart;
+-    reg [31:0] snoop_pcnt;
+-    reg        snoop_prodos_ok;
+-    reg        snoop_hfs_ok;
+-    reg        snoop_cd001_ok;
+-
+-    wire [7:0] ram_di_up = (ram_di >= "a" && ram_di <= "z") ? (ram_di & 8'hDF) : ram_di;
+-    wire [3:0] ptype_off = hps_ram_addr[3:0]; // valid for hps_ram_addr 48..60 (9'h030..9'h03C)
+-    reg  [7:0] exp_prodos_ch;
+-    reg  [7:0] exp_hfs_ch;
+-    always @(*) begin
+-        case (ptype_off)
+-            4'd0:  begin exp_prodos_ch = "A"; exp_hfs_ch = "A"; end
+-            4'd1:  begin exp_prodos_ch = "P"; exp_hfs_ch = "P"; end
+-            4'd2:  begin exp_prodos_ch = "P"; exp_hfs_ch = "P"; end
+-            4'd3:  begin exp_prodos_ch = "L"; exp_hfs_ch = "L"; end
+-            4'd4:  begin exp_prodos_ch = "E"; exp_hfs_ch = "E"; end
+-            4'd5:  begin exp_prodos_ch = "_"; exp_hfs_ch = "_"; end
+-            4'd6:  begin exp_prodos_ch = "P"; exp_hfs_ch = "H"; end
+-            4'd7:  begin exp_prodos_ch = "R"; exp_hfs_ch = "F"; end
+-            4'd8:  begin exp_prodos_ch = "O"; exp_hfs_ch = "S"; end
+-            4'd9:  begin exp_prodos_ch = "D"; exp_hfs_ch = 8'h00; end
+-            4'd10: begin exp_prodos_ch = "O"; exp_hfs_ch = 8'h00; end
+-            4'd11: begin exp_prodos_ch = "S"; exp_hfs_ch = 8'h00; end
+-            default: begin exp_prodos_ch = 8'h00; exp_hfs_ch = 8'h00; end
+-        endcase
+-    end
+-
+-    wire [1:0] apm_pick_u = apm_scan_pend[0] ? 2'd0 :
+-                            apm_scan_pend[1] ? 2'd1 :
+-                            apm_scan_pend[2] ? 2'd2 : 2'd3;
+-    wire [1:0] er_scale_sh = ({snoop_b0, snoop_b1} != 16'h4552) ? 2'd0 :
+-                             ({snoop_b2, snoop_b3} == 16'h0800) ? 2'd2 :
+-                             ({snoop_b2, snoop_b3} == 16'h0400) ? 2'd1 : 2'd0;
+-    wire [33:0] apm_scaled_start = (apm_scale_sh == 2'd2) ? {snoop_pstart, 2'b00} :
+-                                   (apm_scale_sh == 2'd1) ? {1'b0, snoop_pstart, 1'b0} :
+-                                                            {2'b00, snoop_pstart};
+-    wire [33:0] apm_scaled_cnt   = (apm_scale_sh == 2'd2) ? {snoop_pcnt, 2'b00} :
+-                                   (apm_scale_sh == 2'd1) ? {1'b0, snoop_pcnt, 1'b0} :
+-                                                            {2'b00, snoop_pcnt};
+-    wire [32:0] apm_raw_end      = {1'b0, snoop_pstart} + {1'b0, snoop_pcnt};
+-    wire [34:0] apm_scaled_end   = (apm_scale_sh == 2'd2) ? {apm_raw_end, 2'b00} :
+-                                   (apm_scale_sh == 2'd1) ? {1'b0, apm_raw_end, 1'b0} :
+-                                                            {2'b00, apm_raw_end};
+-    wire        apm_part_fit     = (snoop_pcnt != 32'd0) &&
+-                                   (apm_scaled_start[33:32] == 2'b00) &&
+-                                   (apm_scaled_cnt[33:32] == 2'b00) &&
+-                                   (apm_scaled_end <= {3'b000, active_u_blocks});
+-    wire        apm_entry_valid  = ({snoop_b0, snoop_b1} == 16'h504D) &&
+-                                   (snoop_prodos_ok || snoop_hfs_ok) && apm_part_fit;
+-    wire [6:0]  apm_idx_p1       = apm_idx + 7'd1;
+-    wire [31:0] apm_next_lba     = (apm_scale_sh == 2'd2) ? {23'd0, apm_idx_p1, 2'b00} :
+-                                   (apm_scale_sh == 2'd1) ? {24'd0, apm_idx_p1, 1'b0} :
+-                                                            {25'd0, apm_idx_p1};
++    wire [1:0] dma_phys_sd = dma_unit;
+ 
+     // Unified synchronous control & DMA engine
+     always @(posedge CLK_14M) begin
+-        apm_commit_stb <= 1'b0;
+-        apm_iso_ro_stb <= 1'b0;
+-        apm_done_stb   <= 1'b0;
+-
+-        if (apm_active && ram_we) begin
+-            case (hps_ram_addr)
+-                9'd0: begin
+-                    snoop_b0        <= ram_di;
+-                    snoop_prodos_ok <= 1'b1;
+-                    snoop_hfs_ok    <= 1'b1;
+-                    snoop_cd001_ok  <= (ram_di == 8'h01);
+-                end
+-                9'd1:  begin snoop_b1 <= ram_di; if (ram_di != "C") snoop_cd001_ok <= 1'b0; end
+-                9'd2:  begin snoop_b2 <= ram_di; if (ram_di != "D") snoop_cd001_ok <= 1'b0; end
+-                9'd3:  begin snoop_b3 <= ram_di; if (ram_di != "0") snoop_cd001_ok <= 1'b0; end
+-                9'd4:  begin snoop_map_cnt[31:24] <= ram_di; if (ram_di != "0") snoop_cd001_ok <= 1'b0; end
+-                9'd5:  begin snoop_map_cnt[23:16] <= ram_di; if (ram_di != "1") snoop_cd001_ok <= 1'b0; end
+-                9'd6:  snoop_map_cnt[15:8]  <= ram_di;
+-                9'd7:  snoop_map_cnt[7:0]   <= ram_di;
+-                9'd8:  snoop_pstart[31:24]  <= ram_di;
+-                9'd9:  snoop_pstart[23:16]  <= ram_di;
+-                9'd10: snoop_pstart[15:8]   <= ram_di;
+-                9'd11: snoop_pstart[7:0]    <= ram_di;
+-                9'd12: snoop_pcnt[31:24]    <= ram_di;
+-                9'd13: snoop_pcnt[23:16]    <= ram_di;
+-                9'd14: snoop_pcnt[15:8]     <= ram_di;
+-                9'd15: snoop_pcnt[7:0]      <= ram_di;
+-                default: begin
+-                    if (hps_ram_addr >= 9'd48 && hps_ram_addr <= 9'd59) begin
+-                        if (ram_di_up != exp_prodos_ch) snoop_prodos_ok <= 1'b0;
+-                    end else if (hps_ram_addr == 9'd60) begin
+-                        if (ram_di != 8'h00 && ram_di != 8'h20) snoop_prodos_ok <= 1'b0;
+-                    end
+-                    if (hps_ram_addr >= 9'd48 && hps_ram_addr <= 9'd56) begin
+-                        if (ram_di_up != exp_hfs_ch) snoop_hfs_ok <= 1'b0;
+-                    end else if (hps_ram_addr == 9'd57) begin
+-                        if (ram_di != 8'h00 && ram_di != 8'h20) snoop_hfs_ok <= 1'b0;
+-                    end
+-                end
+-            endcase
+-        end
+-
+         if (RESET) begin
+             dma_state      <= ST_IDLE;
+             dma_unit       <= 2'd0;
+@@ -537,8 +368,6 @@
+             sd_wr          <= 4'b0000;
+             DMA            <= 1'b0;
+             DMA_WE         <= 1'b0;
+-            apm_active     <= 1'b0;
+-            apm_saw_ack    <= 1'b0;
+             sp_mode_active <= 1'b0;
+             sp_dma_bank    <= 8'h00;
+             sp_dma_addr    <= 16'h0000;
+@@ -567,35 +396,7 @@
+         end else begin
+             case (dma_state)
+                 ST_IDLE: begin
+-                    if (apm_done_stb) begin
+-                        DMA <= 1'b0;
+-                    end else if ((apm_scan_pend != 4'b0000) && (sd_ack == 4'b0000)) begin
+-                        if (!hdd_mounted[apm_pick_u]) begin
+-                            apm_unit     <= apm_pick_u;
+-                            apm_done_stb <= 1'b1;
+-                        end else begin
+-                            apm_unit        <= apm_pick_u;
+-                            apm_active      <= 1'b1;
+-                            apm_phase       <= 2'd0;
+-                            apm_lba         <= 32'd0;
+-                            apm_scale_sh    <= 2'd0;
+-                            apm_tried_512   <= 1'b0;
+-                            apm_saw_ack     <= 1'b0;
+-                            apm_idx         <= 7'd1;
+-                            apm_max_idx     <= 7'd1;
+-                            apm_ncand       <= 3'd0;
+-                            apm_nprodos     <= 3'd0;
+-                            snoop_b0        <= 8'h00;
+-                            snoop_b1        <= 8'h00;
+-                            snoop_prodos_ok <= 1'b0;
+-                            snoop_hfs_ok    <= 1'b0;
+-                            snoop_cd001_ok  <= 1'b0;
+-                            DMA             <= (IO_SELECT || DEVICE_SELECT);
+-                            DMA_WE          <= 1'b0;
+-                            sd_rd[apm_pick_u] <= 1'b1;
+-                            dma_state       <= ST_APM_ACK;
+-                        end
+-                    end else if (phi0 && DEVICE_SELECT) begin
++                    if (phi0 && DEVICE_SELECT) begin
+                         if (RD) begin
+                             if (A[3:0] == 4'h0) begin
+                                 if (prodos_exec_err == ERR_OK) begin
+@@ -605,7 +406,7 @@
+                                         a2_ram_addr    <= 9'd0;
+                                         DMA            <= 1'b1;
+                                         DMA_WE         <= 1'b0;
+-                                        sd_rd[hdd_phys_sd[prodos_unit]] <= 1'b1;
++                                        sd_rd[prodos_unit] <= 1'b1;
+                                         reg_status     <= 8'h80;
+                                         dma_state      <= ST_RD_ACK;
+                                     end else if (reg_command == PRODOS_COMMAND_WRITE) begin
+@@ -896,7 +697,7 @@
+                                     sp_dma_addr    <= sp_buf_ptr;
+                                     a2_ram_addr    <= 9'd0;
+                                     sp_cnt         <= 16'h0200;
+-                                    sd_rd[hdd_phys_sd[sp_u]] <= 1'b1;
++                                    sd_rd[sp_u] <= 1'b1;
+                                     dma_state      <= ST_RD_ACK;
+                                 end
+                             end
+@@ -968,118 +769,6 @@
+                     end
+                 end
+ 
+-                // --- Mount-Time Apple Partition Map (APM) & ISO-9660 Probe ---
+-                ST_APM_ACK: begin
+-                    if (IO_SELECT || DEVICE_SELECT)
+-                        DMA <= 1'b1;
+-                    if (sd_ack[apm_unit]) begin
+-                        sd_rd[apm_unit] <= 1'b0;
+-                        apm_saw_ack     <= 1'b1;
+-                    end else if (apm_saw_ack) begin
+-                        apm_saw_ack <= 1'b0;
+-                        dma_state   <= ST_APM_EVAL;
+-                    end
+-                end
+-
+-                ST_APM_EVAL: begin
+-                    if (IO_SELECT || DEVICE_SELECT)
+-                        DMA <= 1'b1;
+-                    if (img_mount_stb[apm_unit]) begin
+-                        // Aborted by an immediate remount/unmount on the same slot
+-                        apm_active <= 1'b0;
+-                        DMA        <= 1'b0;
+-                        dma_state  <= ST_IDLE;
+-                    end else if (apm_phase == 2'd0) begin
+-                        // LBA 0 ("ER" optional Driver Descriptor Map)
+-                        reg [31:0] er_lba1;
+-                        er_lba1 = (er_scale_sh == 2'd2) ? 32'd4 : (er_scale_sh == 2'd1) ? 32'd2 : 32'd1;
+-                        apm_scale_sh <= er_scale_sh;
+-                        if (er_lba1 < active_u_blocks) begin
+-                            apm_lba         <= er_lba1;
+-                            apm_phase       <= 2'd2;
+-                            sd_rd[apm_unit] <= 1'b1;
+-                            dma_state       <= ST_APM_ACK;
+-                        end else begin
+-                            apm_done_stb <= 1'b1;
+-                            apm_active   <= 1'b0;
+-                            dma_state    <= ST_IDLE;
+-                        end
+-                    end else if (apm_phase == 2'd1) begin
+-                        // LBA 64 ISO-9660 Primary Volume Descriptor ("\x01CD001")
+-                        if (snoop_cd001_ok)
+-                            apm_iso_ro_stb <= 1'b1;
+-                        apm_done_stb <= 1'b1;
+-                        apm_active   <= 1'b0;
+-                        dma_state    <= ST_IDLE;
+-                    end else if (apm_phase == 2'd2 &&
+-                                 !(({snoop_b0, snoop_b1} == 16'h504D) &&
+-                                   (snoop_map_cnt != 32'd0) && (snoop_map_cnt <= 32'd4096))) begin
+-                        // Entry 1 did not match "PM": retry at 512B LBA 1 if ER block size > 512,
+-                        // otherwise check ISO-9660 PVD at LBA 64.
+-                        if ((apm_scale_sh != 2'd0) && !apm_tried_512) begin
+-                            apm_scale_sh    <= 2'd0;
+-                            apm_tried_512   <= 1'b1;
+-                            apm_lba         <= 32'd1;
+-                            sd_rd[apm_unit] <= 1'b1;
+-                            dma_state       <= ST_APM_ACK;
+-                        end else if (active_u_blocks > 32'd64) begin
+-                            apm_phase       <= 2'd1;
+-                            apm_lba         <= 32'd64;
+-                            sd_rd[apm_unit] <= 1'b1;
+-                            dma_state       <= ST_APM_ACK;
+-                        end else begin
+-                            apm_done_stb <= 1'b1;
+-                            apm_active   <= 1'b0;
+-                            dma_state    <= ST_IDLE;
+-                        end
+-                    end else begin
+-                        // Valid APM entry 1 (apm_phase == 2'd2) or entry 2..N (apm_phase == 2'd3)
+-                        if (apm_phase == 2'd2)
+-                            apm_max_idx <= (snoop_map_cnt > 32'd64) ? 7'd64 : snoop_map_cnt[6:0];
+-
+-                        if (apm_entry_valid) begin
+-                            if (snoop_prodos_ok && (apm_nprodos < 3'd4)) begin
+-                                if (apm_nprodos <= 3'd2) begin
+-                                    apm_cand_start[3] <= apm_cand_start[2];
+-                                    apm_cand_cnt[3]   <= apm_cand_cnt[2];
+-                                end
+-                                if (apm_nprodos <= 3'd1) begin
+-                                    apm_cand_start[2] <= apm_cand_start[1];
+-                                    apm_cand_cnt[2]   <= apm_cand_cnt[1];
+-                                end
+-                                if (apm_nprodos == 3'd0) begin
+-                                    apm_cand_start[1] <= apm_cand_start[0];
+-                                    apm_cand_cnt[1]   <= apm_cand_cnt[0];
+-                                end
+-                                apm_cand_start[apm_nprodos[1:0]] <= apm_scaled_start[31:0];
+-                                apm_cand_cnt[apm_nprodos[1:0]]   <= apm_scaled_cnt[31:0];
+-                                apm_nprodos <= apm_nprodos + 3'd1;
+-                                if (apm_ncand < 3'd4)
+-                                    apm_ncand <= apm_ncand + 3'd1;
+-                            end else if (snoop_hfs_ok && (apm_ncand < 3'd4)) begin
+-                                apm_cand_start[apm_ncand[1:0]] <= apm_scaled_start[31:0];
+-                                apm_cand_cnt[apm_ncand[1:0]]   <= apm_scaled_cnt[31:0];
+-                                apm_ncand <= apm_ncand + 3'd1;
+-                            end
+-                        end
+-
+-                        if (({snoop_b0, snoop_b1} != 16'h504D) ||
+-                            (apm_idx >= ((apm_phase == 2'd2) ? ((snoop_map_cnt > 32'd64) ? 7'd64 : snoop_map_cnt[6:0]) : apm_max_idx)) ||
+-                            (apm_next_lba >= active_u_blocks)) begin
+-                            apm_commit_stb <= 1'b1;
+-                            apm_done_stb   <= 1'b1;
+-                            apm_active     <= 1'b0;
+-                            dma_state      <= ST_IDLE;
+-                        end else begin
+-                            apm_idx         <= apm_idx_p1;
+-                            apm_phase       <= 2'd3;
+-                            apm_lba         <= apm_next_lba;
+-                            sd_rd[apm_unit] <= 1'b1;
+-                            dma_state       <= ST_APM_ACK;
+-                        end
+-                    end
+-                end
+-
+                 default: begin
+                     dma_state      <= ST_IDLE;
+                     DMA            <= 1'b0;
+@@ -1091,11 +780,7 @@
+     end
+ 
+ /* verilator lint_off PINMISSING */
+-`ifdef VERILATOR
+-    dpram #(.widthad_a(9),.prefix("hdd"),.p(" a")) sector_ram
+-`else
+     bram #(.widthad_a(9)) sector_ram
+-`endif
+     (
+         .clock_a(CLK_14M),
+         .wren_a(ram_we),
+@@ -1107,15 +792,8 @@
+         .address_b(a2_ram_addr),
+         .data_b(D_IN),
+         .q_b(sector_dout),
+-`ifdef VERILATOR
+-        .byteena_a(1'b1),
+-        .byteena_b(1'b1),
+-        .ce_a(1'b1),
+-        .enable_b(1'b1)
+-`else
+         .enable_a(1'b1),
+         .enable_b(1'b1)
+-`endif
+     );
+ /* verilator lint_on PINMISSING */
+ 
+--- a/rtl/iwm_woz.v
++++ b/rtl/iwm_woz.v
+@@ -55,6 +55,7 @@
+     input           WRITE_PROTECT,
+ 
+     // WOZ Track bit interface for 3.5" drive 1 (directly to sim.v)
++    output [1:0]    SEL_OUT,                  // TRX64U: {35SEL, drive 2}
+     output [7:0]    WOZ_TRACK3,
+     output [15:0]   WOZ_TRACK3_BIT_ADDR,
+     output          WOZ_TRACK3_STABLE_SIDE,    // Stable side for data reads (captured when motor starts)
+@@ -157,6 +158,7 @@
+ 
+     // Drive type from DISK35 register
+     wire       is_35_inch = DISK35[6];
++    assign     SEL_OUT = {is_35_inch, drive_sel};
+ 
+     // DISKREG bit7 (HDSEL) is only meaningful while 35SEL is asserted.
+     // The IIgs ROM frequently clears DISKREG (including bit7) at command boundaries; in MAME,
+--- a/rtl/sound.v
++++ b/rtl/sound.v
+@@ -276,25 +276,12 @@
+ 
+    wire iir_ce = osc_en_d3 | osc_en_d4;
+ 
+-   // 10khz 1st + AA, fs=894886
+-   IIR_filter
+-     #(
+-       .use_params(1),
+-       .stereo(1),
+-       .coeff_x (0.00138604585989953941),
+-       .coeff_x0(3),
+-       .coeff_x1(3),
+-       .coeff_x2(1),
+-       .coeff_y0(-2.79476671867831694129),
+-       .coeff_y1( 2.61357669738641673618),
+-       .coeff_y2(-0.81781102634857016920))
+-   psg_iir
++   // TRX64U: three one-pole sections on one multiplier (gs_lpf.v) instead of MiSTer's IIR_filter (13 DSPs, real-valued parameters)
++   gs_lpf lpf
+      (
+-      .cx(), .cx0(), .cx1(), .cx2(), .cy0(), .cy1(), .cy2(),
+       .clk(CLK_14M),
+       .reset(reset),
+       .ce(iir_ce),
+-      .sample_ce(1'b1),
+       .input_l(doc_sound_l),
+       .input_r(doc_sound_r),
+       .output_l(iir_sound_out_l),
+--- a/rtl/clock_divider.v
++++ b/rtl/clock_divider.v
+@@ -43,6 +43,7 @@
+     input  wire        zipregs_fast,
+ 
+     input  wire        stretch,        // Stretch signal for extended cycles
++    input  wire        refresh_skip,   // TRX64U: 1 = drop pending DRAM refreshes (a cache miss has already cost that time)
+ 
+     // 5.25" drive-enable holdover. The IWM keeps /ENBL asserted for ~1 s after
+     // the motor-off switch ($C0E8) when mode bit 2 is clear, and the FPI's
+@@ -494,7 +495,7 @@
+         // refresh concurrently with zero speed penalty.
+         ref_tick_ctr <= ref_tick_wrap ? 6'd0 : (ref_tick_ctr + 6'd1);
+         if (ref_tick_wrap)
+-            refresh_pending <= 1'b1;
++            refresh_pending <= ~refresh_skip;
+ 
+         if (ph0_counter_next < 4'd7) begin
+             ph0_state <= 1'b0;
+--- a/rtl/65C816/mcode.sv
++++ b/rtl/65C816/mcode.sv
+@@ -2364,23 +2364,20 @@
+    assign ALUFlags = ALU_TAB[MI.ALUCtrl];
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
+-   begin: xhdl0
+-      reg [3:0]   STATE2;
+-      if (RST_N == 1'b0)
+-         MI <= {3'b000, 4'b0000, 2'b00, 3'b000, 2'b00, 2'b00, 8'b00000000, 3'b001, 3'b000, 3'b000, 2'b00, 6'b000000, 5'b00000, 2'b00, 3'b000, 2'b11};
+-      else
+-      begin
+-         STATE2 = STATE - 4'd1;
+-         if (EN == 1'b1)
+-         begin
+-            if (STATE == 4'b0000)
+-               MI <= {3'b000, 4'b0000, 2'b00, 3'b000, 2'b00, 2'b00, 8'b00000000, 3'b001, 3'b000, 3'b000, 2'b00, 6'b000000, 5'b00000, 2'b00, 3'b000, 2'b11};
+-            else
+-              MI <= M_TAB[({IR, STATE2[2:0]})];
+-         end
+-      end
+-   end
++   // TRX64U: the table as a block ROM. The two registers keep their upstream behaviour (asynchronous reset to the "fetch"
++   // micro-instruction, the same in state 0); only the select between that constant and the ROM word moved behind them.
++   localparam logic [52:0] M_FETCH = {3'b000, 4'b0000, 2'b00, 3'b000, 2'b00, 2'b00, 8'b00000000, 3'b001, 3'b000, 3'b000, 2'b00, 6'b000000, 5'b00000, 2'b00, 3'b000, 2'b11};
++   (* rom_style = "block" *) reg [52:0] m_rom [0:2047];
++   integer mi_i;
++   initial for (mi_i = 0; mi_i < 2048; mi_i = mi_i + 1) m_rom[mi_i] = M_TAB[mi_i];
++   reg [52:0] m_q;
++   reg        m_use;
++   wire [2:0] state_m1 = STATE[2:0] - 3'd1;
++   always @(posedge CLK) if (EN) m_q <= m_rom[{IR, state_m1}];
++   always @(posedge CLK)
++      if (!RST_N)  m_use <= 1'b0;
++      else if (EN) m_use <= (STATE != 4'd0);
++   assign MI = m_use ? m_q : M_FETCH;
+ 
+    assign M = {ALUFlags, MI.stateCtrl, MI.addrBus, MI.addrInc, MI.muxCtrl, MI.addrCtrl, MI.loadPC, MI.loadSP, MI.regAXY, MI.loadP, MI.loadT, MI.loadDKB, MI.busCtrl, MI.byteSel, MI.outBus, MI.va};
+ 
+--- a/rtl/65C816/P65C816.sv
++++ b/rtl/65C816/P65C816.sv
+@@ -1,3 +1,5 @@
++// TRX64U (cores/apple2gs): every register block has a synchronous reset. Upstream's asynchronous form leaves SPW, PLD_SPW0 and PLD_Low0 without a value in the reset branch; Vivado warns
++// (Synth 8-7137, "both set and reset with same priority") that it may build them unlike the simulation. RST_N is a register of the same clock, so only the entry into the reset moves by a clock.
+ //============================================================================
+ //  65C816 CPU core
+ //
+@@ -235,7 +237,7 @@
+                        1'b0;
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
++   always @(posedge CLK)
+       if (RST_N == 1'b0)
+       begin
+          STATE <= {4{1'b0}};
+@@ -585,7 +587,7 @@
+       end
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
++   always @(posedge CLK)
+       if (RST_N == 1'b0)
+       begin
+          T <= {16{1'b0}};
+@@ -664,7 +666,7 @@
+    end
+ 
+    // Track emulation-mode stack behavior for 4'b1000 addressing
+-   always @(posedge CLK or negedge RST_N) begin
++   always @(posedge CLK) begin
+       if (!RST_N) begin
+          EmuSPWrap <= 1'b0;
+          EmuStackSeqActive <= 1'b0;
+@@ -762,7 +764,7 @@
+    end
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
++   always @(posedge CLK)
+       if (RST_N == 1'b0)
+       begin
+          OLD_NMI_N <= 1'b1;
+@@ -783,7 +785,7 @@
+       end
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
++   always @(posedge CLK)
+       if (RST_N == 1'b0)
+       begin
+          IsResetInterrupt <= 1'b1;
+@@ -847,7 +849,7 @@
+                            1'b0;
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
++   always @(posedge CLK)
+       if (RST_N == 1'b0)
+       begin
+          WAIExec <= 1'b0;
+--- a/rtl/65C816/AddrGen.sv
++++ b/rtl/65C816/AddrGen.sv
+@@ -1,3 +1,4 @@
++// TRX64U (cores/apple2gs): synchronous reset, as P65C816.sv here
+ //============================================================================
+ //  65C816 CPU core
+ //
+@@ -113,7 +114,7 @@
+     end
+   end
+ 
+-   always @(posedge CLK, negedge RST_N)
++   always @(posedge CLK)
+    begin
+       if (RST_N == 1'b0)
+       begin
+@@ -194,7 +195,7 @@
+    assign NewAAHWithCarry = (NewAAH + ({8'b00000000, SavedCarry}));
+ 
+ 
+-   always @(posedge CLK or negedge RST_N)
++   always @(posedge CLK)
+       if (RST_N == 1'b0)
+       begin
+          AAL <= 8'd0;
+--- a/rtl/flux_drive.v
++++ b/rtl/flux_drive.v
+@@ -1,3 +1,4 @@
++// TRX64U (cores/apple2gs): synchronous resets; head_phase and last_nonzero_tbc load IS_35_INCH dependent values in reset, which Vivado cannot build as an asynchronous reset (Synth 8-7137)
+ //============================================================================
+ //  Physical floppy drive emulation -- motor, head position, flux transitions
+ //
+@@ -605,7 +606,7 @@
+     reg [14:0] tach_ticks;
+     reg tach_n;
+     wire tach_running = IS_35_INCH && DISK_MOUNTED && motor_spinning;
+-    always @(posedge CLK_14M or posedge RESET) begin
++    always @(posedge CLK_14M) begin
+         if (RESET) begin
+             tach_ticks <= 15'd0;
+             tach_n <= 1'b1;
+@@ -726,7 +727,7 @@
+     reg [15:0] write_addr_d1;   // Delayed BRAM address (latched at read time)
+ 
+     reg [31:0] write_count;  // Debug counter for writes
+-    always @(posedge CLK_14M or posedge RESET) begin
++    always @(posedge CLK_14M) begin
+         if (RESET) begin
+             write_strobe_d1 <= 1'b0;
+             write_bit_d1    <= 1'b0;
+@@ -802,7 +803,7 @@
+     localparam PHASE_DEBOUNCE = 14'd286;
+     reg [13:0] step_hold_cnt;
+ 
+-    always @(posedge CLK_14M or posedge RESET) begin
++    always @(posedge CLK_14M) begin
+         reg signed [3:0]  phase_change;
+         reg signed [10:0] new_phase;
+         reg signed [4:0]  snap_diff;
+@@ -1152,7 +1153,7 @@
+     // iwm_woz handles Disk II inertia. Sony spindle coast and ready timing
+     // follow the Sony motor command, independently of IWM enable and SEL35.
+ 
+-    always @(posedge CLK_14M or posedge RESET) begin
++    always @(posedge CLK_14M) begin
+         if (RESET) begin
+             motor_spinning <= 1'b0;
+             sony_spindown_counter <= 19'd0;
+@@ -1238,7 +1239,7 @@
+     // Edge detection for motor-on in rotation block
+     reg         prev_motor_for_position;
+ 
+-    always @(posedge CLK_14M or posedge RESET) begin
++    always @(posedge CLK_14M) begin
+         if (RESET) begin
+             bit_position <= 17'd0;
+             bit_timer <= 6'd56;
+--- a/rtl/iwm_flux.v
++++ b/rtl/iwm_flux.v
+@@ -1,3 +1,4 @@
++// TRX64U (cores/apple2gs): synchronous resets; m_wsh and rd_latched_valid have no value in the reset branch (Vivado: Synth 8-7137)
+ //============================================================================
+ //  IWM flux decoding and register reads
+ //
+@@ -630,7 +631,7 @@
+     // State Machine and Data Register Logic
+     //=========================================================================
+ 
+-    always @(posedge CLK_14M or posedge RESET) begin
++    always @(posedge CLK_14M) begin
+         if (RESET) begin
+             rw_state       <= S_IDLE;
+             m_rsh          <= 8'h00;
+@@ -2514,7 +2515,7 @@
+     reg        prev_byte_completing;
+     wire       new_byte = byte_completing && !prev_byte_completing;
+ 
+-	    always @(posedge CLK_14M or posedge RESET) begin
++	    always @(posedge CLK_14M) begin
+ 	        if (RESET) begin
+             sec_state <= SEC_IDLE;
+             sec_track <= 8'd0;
+--- a/rtl/roms/hdd.a65
++++ b/rtl/roms/hdd.a65
+@@ -167,8 +167,8 @@
+     ldx #$70                ; X = Slot 7 << 4
+     bcs prodos_done
+     cmp #$01                ; Bootstrap: error if A >= 1
+-    bcs BootSlot6
+-    jmp OS
++    bcs BootNext
++    jmp $c700+BootCheck
+ 
+ prodos_done:
+     pha
+@@ -190,6 +190,27 @@
+     ora #$00                ; Z = (A == 0)
+     rts
+ 
++; TRX64U (cores/apple2gs): upstream jumped into whatever block 0 held; an empty disk (all zeros) ended in the monitor. A disk starts only with $01 at $0800 and code behind it,
++; and not when "start from a floppy" was asked for (status bit 1). Else, when the ROM's slot scan called ($01 = $C7), the scan goes on at $FABA as with Apple's own cards.
++BootCheck:                  ; $DA
++    lda hd_status
++    and #$02
++    bne BootNext
++    ldy OS-1
++    dey
++    bne BootNext
++    lda OS
++    bne BootDisk
++BootNext:
++    lda $01
++    cmp #$c7
++    bne BootNo
++    jmp $faba
++BootNo:
++    jmp slot6
++BootDisk:
++    jmp OS
++
+ * = $00fb
+     !byte $80               ; $C7FB: SmartPort ID Type (bit 7 = Extended SmartPort supported)
+     !word $0000             ; $C7FC-$C7FD: 0 = use STATUS call for block count
+--- a/rtl/roms/hdd.hex
++++ b/rtl/roms/hdd.hex
+@@ -9,8 +9,8 @@
+ 8f f3 c0 e0 af 44 00 00 8f f4 c0 e0 af 45 00 00
+ 8f f5 c0 e0 af 46 00 00 8f f6 c0 e0 af 47 00 00
+ 8f f7 c0 e0 af f0 c0 e0 aa af f1 c0 e0 30 fa 8a
+-28 a2 70 b0 07 c9 01 b0 a3 4c 01 08 48 af 42 00
++28 a2 70 b0 07 c9 01 b0 33 4c da c7 48 af 42 00
+ 00 f0 07 a8 68 c9 01 09 00 60 af fa c0 e0 a8 af
+-f9 c0 e0 aa 68 c9 01 09 00 60 00 00 00 00 00 00
+-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+-00 00 00 00 00 00 00 00 00 00 00 80 00 00 bf 0a
++f9 c0 e0 aa 68 c9 01 09 00 60 ad f1 c0 29 02 d0
++0b ac 00 08 88 d0 05 ad 01 08 d0 0c a5 01 c9 c7
++d0 03 4c ba fa 4c 00 c6 4c 01 08 80 00 00 bf 0a

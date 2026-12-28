@@ -1,0 +1,396 @@
+# TOML A of the Apple IIgs core: the gateware's registers as capabilities. Made by tools/gen_toml_a.py; the meaning of every bit is in the headers of rtl/trx/gs_regs.v and gs_top.v.
+# The addresses are the host's: 0x101A0000 + the offset in the core's window. Page 6 (0x101A6000) goes to the host's pixel layer and is not named here.
+[io]
+iobase = 0x10000000
+u2p_io_base = 0x10100000
+
+[identity]
+id = "A2GS"
+block = "ident"
+
+# 000: the ID "A2GS" (byte 0 first), caps (page 6 = the host's pixel layer, RGB565), caps2 (BUILD is there), the build word
+[[block]]
+name = "ident"
+module = "gs_top"
+owner = "base"
+address = 0x101A0000
+size = 0xC
+  [[block.property]]
+  name = "id"
+  offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "caps"
+  offset = 0x4
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "caps2"
+  offset = 0x5
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "build"
+  offset = 0x8
+  width = 32
+  dir = "r"
+
+# 00C: b0: the hard disk size registers count 512 byte sectors
+[[block]]
+name = "features"
+module = "gs_regs"
+owner = "core"
+address = 0x101A000C
+size = 0x1
+  [[block.property]]
+  name = "feat"
+  offset = 0x0
+  width = 8
+  dir = "r"
+
+# 020: the host's DDR2 calibration
+[[block]]
+name = "ddr_cal"
+module = "gs_top"
+owner = "base"
+address = 0x101A0020
+size = 0x8
+  [[block.property]]
+  name = "ddr_cal0"
+  offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "ddr_cal1"
+  offset = 0x4
+  width = 32
+  dir = "r"
+
+# 0A0: CTRL (hold, cold, pause, run, warm, ROM 01), speed / ZipGS / sound, RAM / monitor / dots / joystick swap, 60 Hz raster, accelerator slow-downs
+[[block]]
+name = "machine"
+module = "gs_regs"
+owner = "core"
+address = 0x101A00A0
+size = 0x5
+  [[block.property]]
+  name = "ctrl"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "cfg0"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "cfg1"
+  offset = 0x2
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "vid"
+  offset = 0x3
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "cfg2"
+  offset = 0x4
+  width = 8
+  dir = "rw"
+
+# 0B0: a sample of the address bus, the write queue's idle bit, the cache's misses
+[[block]]
+name = "status"
+module = "gs_regs"
+owner = "core"
+address = 0x101A00B0
+size = 0x8
+  [[block.property]]
+  name = "pc"
+  offset = 0x0
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "pc_h"
+  offset = 0x1
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "pc_b"
+  offset = 0x2
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "idle"
+  offset = 0x3
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "misses"
+  offset = 0x4
+  width = 32
+  dir = "r"
+
+# 0C0: the frame buffers
+[[block]]
+name = "video"
+module = "gs_top"
+owner = "core"
+address = 0x101A00C0
+size = 0xC
+  [[block.property]]
+  name = "fb_latest"
+  offset = 0x0
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "frame_seq"
+  offset = 0x1
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "fb_overruns"
+  offset = 0x2
+  width = 16
+  dir = "r"
+  [[block.property]]
+  name = "fb_base"
+  offset = 0x4
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "fb_stride"
+  offset = 0x8
+  width = 32
+  dir = "r"
+
+# 0E0: the USB mouse
+[[block]]
+name = "mouse"
+module = "gs_regs"
+owner = "core"
+address = 0x101A00E0
+size = 0x3
+  [[block.property]]
+  name = "dx"
+  offset = 0x0
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "dy"
+  offset = 0x1
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "btn"
+  offset = 0x2
+  width = 8
+  dir = "w"
+
+# 0E4: the USB keyboard as raw keys
+[[block]]
+name = "keys"
+module = "gs_regs"
+owner = "core"
+address = 0x101A00E4
+size = 0x1
+  [[block.property]]
+  name = "rawkey"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+
+# 0F4: the USB pads
+[[block]]
+name = "pad"
+module = "gs_regs"
+owner = "core"
+address = 0x101A00F4
+size = 0x4
+  [[block.property]]
+  name = "pad1"
+  offset = 0x0
+  width = 16
+  dir = "w"
+  [[block.property]]
+  name = "pad2"
+  offset = 0x2
+  width = 16
+  dir = "w"
+
+# 100: the four floppy drives and the hard disks' read only bits
+[[block]]
+name = "floppy"
+module = "gs_regs"
+owner = "core"
+address = 0x101A0100
+size = 0xD
+  [[block.property]]
+  name = "mount"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "wp"
+  offset = 0x1
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "bit1"
+  offset = 0x2
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "bit2"
+  offset = 0x3
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "wseq"
+  offset = 0x4
+  width = 16
+  dir = "r"
+  [[block.property]]
+  name = "dirty_ix"
+  offset = 0x6
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "dirty"
+  offset = 0x7
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "stat"
+  offset = 0x8
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "hdd_ro"
+  offset = 0xC
+  width = 8
+  dir = "w"
+
+# 110: the time, seconds since 1970
+[[block]]
+name = "clock"
+module = "gs_regs"
+owner = "core"
+address = 0x101A0110
+size = 0x4
+  [[block.property]]
+  name = "time"
+  offset = 0x0
+  width = 32
+  dir = "w"
+
+# 120: the battery RAM; the ADB controller's ROM
+[[block]]
+name = "nvram"
+module = "gs_regs"
+owner = "core"
+address = 0x101A0120
+size = 0x7
+  [[block.property]]
+  name = "nv_addr"
+  offset = 0x0
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "nv_data"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "nv_seq"
+  offset = 0x2
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "arom_addr"
+  offset = 0x4
+  width = 16
+  dir = "w"
+  [[block.property]]
+  name = "arom_data"
+  offset = 0x6
+  width = 8
+  dir = "w"
+
+# 180: the hard disks of slot 7
+[[block]]
+name = "hd"
+module = "gs_regs"
+owner = "core"
+address = 0x101A0180
+size = 0x18
+  [[block.property]]
+  name = "mount0"
+  offset = 0x0
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "size0"
+  offset = 0x4
+  width = 16
+  dir = "w"
+  [[block.property]]
+  name = "size0_h"
+  offset = 0x6
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "mount1"
+  offset = 0x8
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "size1"
+  offset = 0xC
+  width = 16
+  dir = "w"
+  [[block.property]]
+  name = "size1_h"
+  offset = 0xE
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "mount2"
+  offset = 0x10
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "size2"
+  offset = 0x14
+  width = 16
+  dir = "w"
+  [[block.property]]
+  name = "size2_h"
+  offset = 0x16
+  width = 8
+  dir = "w"
+
+# 1A0: the sector mailbox
+[[block]]
+name = "mbox"
+module = "gs_regs"
+owner = "core"
+address = 0x101A01A0
+size = 0x9
+  [[block.property]]
+  name = "status"
+  offset = 0x0
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "lba"
+  offset = 0x4
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "done"
+  offset = 0x8
+  width = 8
+  dir = "w"
