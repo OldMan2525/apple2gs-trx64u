@@ -47,10 +47,10 @@ A USB keyboard: Alt is Open Apple (Command), Windows / Cmd is Option, CTRL + F11
 
 ## What was checked
 On a C64 Ultimate, with a ROM 03: GS/OS 6.0.2 from a hard disk image to the Finder with 8 MB, the USB mouse, HDMI, a Commodore 1702 on the A/V port, BASIC, DOS 3.3 and a game (Stellar 7) from
-5.25" `.dsk` images, saving in DOS 3.3, a joystick at 1 MHz, the System 6.0.4 install disk from a 3.5" image, the green and amber display. In GS/OS: initialising and writing blank 3.5", 5.25" and 16 MB
+5.25" `.dsk` images, saving in DOS 3.3, an Xbox pad on USB as the joystick (at 1 MHz), the System 6.0.4 install disk from a 3.5" image, the green and amber display. In GS/OS: initialising and writing blank 3.5", 5.25" and 16 MB
 hard disks made in the menu, and starting from such a hard disk after copying a system to it. The accelerated speeds up to 14.3 MHz.
 
-Not tried on a C64 Ultimate yet, so the places to look for bugs: `.woz` and `.nib`, Ensoniq sound, USB pads, ROM 01, the battery RAM's file, an
+Not tried on a C64 Ultimate yet, so the places to look for bugs: `.woz` and `.nib`, Ensoniq sound, Atari joysticks in the C64 ports, ROM 01, the battery RAM's file, an
 ADB controller ROM.
 
 In simulation: the whole machine with a test program of its own (memory, video, sound, reading and writing disks, hard disk, joystick, keyboard) at 2.8 and 14.3 MHz; the start of a ROM 03; Vivado's netlist against the source; the
