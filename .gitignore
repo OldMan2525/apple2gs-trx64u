@@ -10,3 +10,5 @@ __pycache__/
 *.hdv
 *.dsk
 vm_out/
+v0310_out/
+s0310_out/

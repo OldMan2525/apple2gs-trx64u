@@ -150,10 +150,8 @@ def task(label, op, b=None, closes=False, group=None, extra=()):
     o.extend(list(extra) + [""])
 
 
-o.append("# ---- tasks")
-task("Reset", "machine.cold_reset", closes=True)
+o.append("# ---- tasks (Reset and Restart Core are the first two rows of F1 in every core: the base draws them, SDK 0.9.0)")
 task("CTRL + Reset (keeps the memory)", "apple2gs.warm_reset", closes=True)
-task("Reload ROMs, reset", "machine.reload_roms", closes=True)
 for k, (l, a, s) in enumerate([("Create blank 140 KB disk", "525", "Name of the new .dsk"), ("Create blank 800 KB disk", "35", "Name of the new .po"), ("Create blank 16 MB hard disk", "hd", "Name of the new .hdv")]):
     task(l, "apple2gs.create", bind(path=None, kind=k), extra=['ask = "%s"' % s, 'ask_state = "apple2gs.suggest.%s"' % a, "pick_dir = true"])
 task("Machine state", "apple2gs.info")

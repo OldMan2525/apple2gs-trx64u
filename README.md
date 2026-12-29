@@ -1,6 +1,6 @@
 # Apple IIgs for TRX64U MultiCore (C64 Ultimate, XC7A50T)
 
-An Apple IIgs as a large core for TRX64U MultiCore, host 0.3.8 and SDK 0.8.1. The machine is [Apple-IIgs_MiSTer](https://github.com/MiSTer-devel/Apple-IIgs_MiSTer); memory,
+An Apple IIgs as a large core for TRX64U MultiCore, host 0.3.10 and SDK 0.9.0 (the machine of v0.3.8 with a new menu app; this build is not tested on hardware yet). The machine is [Apple-IIgs_MiSTer](https://github.com/MiSTer-devel/Apple-IIgs_MiSTer); memory,
 picture, disks, keyboard and the application are this port's.
 
 **State: early and experimental.** GS/OS and Apple II disks start on a C64 Ultimate; other parts have only run in simulation: see [What was checked](#what-was-checked).
@@ -57,8 +57,8 @@ In simulation: the whole machine with a test program of its own (memory, video, 
 track format against an independent codec.
 
 ## Building
-`cores/apple2gs` goes into a checkout of TRX64U-MultiCore v0.3.8. `cores/apple2gs/mono/build.sh` makes the bitstream (Vivado 2024.1), `tools/sdk_core_app.sh` of that tree links the menu from the SDK
-package 0.8.1, `tools/pack_large_cor.sh` puts both into the `.cor`; `scripts/vm.sh` does all of it. The benches are in `cores/apple2gs/sim` (verilator) and `cores/apple2gs/app/tests` (g++).
+`cores/apple2gs` goes into a checkout of TRX64U-MultiCore v0.3.10. `cores/apple2gs/mono/build.sh` makes the bitstream (Vivado 2024.1), `tools/sdk_core_app.sh` of that tree links the menu from the SDK
+package 0.9.0, `tools/pack_large_cor.sh` puts both into the `.cor`; `scripts/v0310.sh` does all of it. The benches are in `cores/apple2gs/sim` (verilator) and `cores/apple2gs/app/tests` (g++).
 
 ## Licence and credits
 GPL-3.0-or-later (`LICENSE`). Where every part comes from: [PROVENANCE.md](PROVENANCE.md) and [CREDITS.md](CREDITS.md); changes and checksums of the upstream files: `cores/apple2gs/rtl/NOTICE`. The Apple IIgs core is by Pierre Cornier, Steven A. Wilson and Alan Steremberg, with the

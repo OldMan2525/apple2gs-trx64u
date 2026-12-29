@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The application's own tests on this machine: bash app/tests/run.sh <unpacked trx64-sdk-0.8.1>
+# The application's own tests on this machine: bash app/tests/run.sh <unpacked trx64-sdk-0.9.0>
 set -euo pipefail
 S=${1:?the unpacked SDK}; H=$(cd "$(dirname "$0")" && pwd); O=$(mktemp -d); trap 'rm -rf "$O"' EXIT
 for t in gcr floppy hdfs; do

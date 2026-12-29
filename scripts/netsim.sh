@@ -2,10 +2,10 @@
 # "Does Vivado build what the source says?" for the first moments of a start with the user's ROM 03 (black screen, 2026-12-27). On the VM:
 #   bash scripts/netsim.sh             Vivado synthesis of the core alone into a netlist (about 15 minutes, no place and route), then the comparison
 #   bash scripts/netsim.sh compare     the comparison again with the netlist that is there
-# US=<microseconds> (default 400). Everything lands in vm_out/net, which is not in the repository (the ROM is in there).
+# US=<microseconds> (default 400). Everything lands in v0310_out/net, which is not in the repository (the ROM is in there).
 set -Eeuo pipefail
 trap 'echo "STOP: $0 failed at line $LINENO: $BASH_COMMAND"' ERR
-W=$(cd "$(dirname "$0")/.." && pwd); C=$W/cores/apple2gs; R=$C/rtl; T=${T:-$HOME/trx-apple2gs}; N=$W/vm_out/net; US=${US:-400}
+W=$(cd "$(dirname "$0")/.." && pwd); C=$W/cores/apple2gs; R=$C/rtl; T=${T:-$HOME/trx-apple2gs-0310}; N=$W/v0310_out/net; US=${US:-400}
 ROM=${ROM:-$HOME/apple2gs-roms/apple2gs.rom}; IMG=vivado-env:2024.1; OSS=${OSS:-$HOME/tools/oss-cad-suite}
 stop() { echo "STOP: $*"; exit 1; }
 if [ -f "$OSS/environment" ]; then set +u; . "$OSS/environment"; set -u; fi
@@ -13,8 +13,8 @@ for x in verilator iverilog vvp g++ python3; do command -v $x >/dev/null || stop
 [ "$(stat -c %s "$ROM" 2>/dev/null || echo 0)" = 262144 ] || stop "no ROM 03 (262144 bytes) at $ROM"
 mkdir -p "$N"
 if [ "${1:-}" != compare ]; then
-  [ -d "$T/cores/apple2gs" ] || stop "no $T: run scripts/vm.sh tree first"
-  diff -rq "$R" "$T/cores/apple2gs/rtl" >/dev/null || stop "the build tree has other sources: run scripts/vm.sh tree first"
+  [ -d "$T/cores/apple2gs" ] || stop "no $T: run scripts/v0310.sh tree first"
+  diff -rq "$R" "$T/cores/apple2gs/rtl" >/dev/null || stop "the build tree has other sources: run scripts/v0310.sh tree first"
   [ -z "$(docker ps --format '{{.Image}}' | grep vivado || true)" ] || stop "another Vivado run is on (docker ps): wait for it"
   rm -rf "$N"; mkdir -p "$N"; cp "$C/sim/net/gs_clk_bb.v" "$C/sim/net/netlist.tcl" "$N/"
   cat > "$N/synth.sh" <<'S'

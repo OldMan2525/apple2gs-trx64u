@@ -1,5 +1,5 @@
 # The core alone, out of context (about 10 minutes): size and timing before the long build. From host/ of the build tree:
-#   docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -v ~/trx-apple2gs:/w -w /w/host vivado-env:2024.1 vivado -mode batch -nojournal -nolog -source ../cores/apple2gs/synth_check.tcl
+#   docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp -v ~/trx-apple2gs-0310:/w -w /w/host vivado-env:2024.1 vivado -mode batch -nojournal -nolog -source ../cores/apple2gs/synth_check.tcl
 set gs_out ../apple2gs-synth-out
 file mkdir $gs_out
 create_project -in_memory -part xc7a50tfgg484-1

@@ -2,7 +2,7 @@
 # cores/apple2gs/rtl/src (as it is) and rtl/iigs (changed files), our glue in rtl/trx. A LARGE core: this file is the only descriptor; cores/apple2gs/mono/build_mono.tcl.
 id           = "apple2gs"
 name         = "Apple IIgs"
-version      = "0.3.8"         # the MultiCore release this is built against
+version      = "0.3.10"        # the MultiCore release this is built against
 app          = "blueprint"     # its own app is linked from cores/apple2gs/app/sdk.toml
 delivery     = "cfw"
 order        = 94
