@@ -1,6 +1,6 @@
 # Provenance
 
-Where every third-party or derived part comes from, under which terms, and what was changed. State: 2026-12-28 (v0.3.10).
+Where every third-party or derived part comes from, under which terms, and what was changed. State: 2026-12-30 (v0.4.0).
 Rights holders who see a problem with any part listed here: please open an issue, and the part concerned is removed.
 
 ## 1. The machine: MiSTer-devel/Apple-IIgs_MiSTer
@@ -42,7 +42,7 @@ https://github.com/Jondalar/TRX64U-MultiCore by Alex Damhuis, GPL-3.0-or-later.
 
 Third-party parts inside `mono/host` keep their notices: `hdmi_enc/` is the HDMI encoder of Sameer Puri (https://github.com/hdl-util/hdmi; `LICENSE-MIT`, `LICENSE-APACHE` beside it);
 `rv_icache.vhd` names Gideon's Logic B.V. (2023). The rest of the host is built from your own MultiCore checkout and is not in this repository. The app is linked with the published SDK
-0.9.0 (https://github.com/trx64-mc/sdk-foundation), which is not in this repository either.
+0.10.0 (https://github.com/trx64-mc/sdk-foundation), which is not in this repository either.
 
 ## 3. From the same author's other cores
 `rtl/trx/gs_pixw.v`, `gs_regs.v` and `gs_top.v` follow the Commander X16 core (https://github.com/OldMan2525/x16-trx64u, `cores/x16/rtl/trx`), whose frame writer, register block and top follow

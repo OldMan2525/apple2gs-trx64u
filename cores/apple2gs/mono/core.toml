@@ -2,10 +2,11 @@
 # cores/apple2gs/rtl/src (as it is) and rtl/iigs (changed files), our glue in rtl/trx. A LARGE core: this file is the only descriptor; cores/apple2gs/mono/build_mono.tcl.
 id           = "apple2gs"
 name         = "Apple IIgs"
-version      = "0.3.10"        # the MultiCore release this is built against
+version      = "0.4.0"         # the MultiCore release this is built against
 app          = "blueprint"     # its own app is linked from cores/apple2gs/app/sdk.toml
 delivery     = "cfw"
 order        = 94
+parts        = ["t50", "t100"]   # the XC7A50T (C64 Ultimate) and the XC7A100T: one descriptor, a bitstream each
 experimental = true
 mono_env     = ["TRX_FEATURES=jtag", "TRX_DEFS=NO_NET NO_C64VIDEO", "TRX_STUB=overlay"]
                                # no Ethernet, no VIC path, no C64 text; the menu overlay is a stub (3.5 RAMB36), the app draws on the pixel layer
