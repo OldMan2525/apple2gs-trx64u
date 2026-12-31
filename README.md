@@ -1,7 +1,7 @@
 # Apple IIgs for TRX64U MultiCore (C64 Ultimate)
 
 An Apple IIgs as a large core for TRX64U MultiCore, host 0.4.0 and SDK 0.10.0 (the machine of v0.3.8 with a new menu app).
-Each release has two files: `apple2gs.cor` for the XC7A50T (C64 Ultimate; runs there, 2026-12-30) and `apple2gs_100T.cor` for the XC7A100T, which has not been tested on hardware yet. The host refuses the file of the other FPGA. The machine is [Apple-IIgs_MiSTer](https://github.com/MiSTer-devel/Apple-IIgs_MiSTer); memory,
+Each release has two files: `apple2gs.cor` for the XC7A50T (C64 Ultimate; runs there, 2026-12-30) and `apple2gs_100T.cor` for the XC7A100T, which runs on real hardware too (2026-12-31). The host refuses the file of the other FPGA. The machine is [Apple-IIgs_MiSTer](https://github.com/MiSTer-devel/Apple-IIgs_MiSTer); memory,
 picture, disks, keyboard and the application are this port's.
 
 **State: early and experimental.** GS/OS and Apple II disks start on a C64 Ultimate; other parts have only run in simulation: see [What was checked](#what-was-checked).
